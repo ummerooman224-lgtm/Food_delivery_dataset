@@ -1,9 +1,19 @@
+# Local credentials and environment files
 .env
 .env.*
 !.env.example
+.streamlit/secrets.toml
+
+# Python environments and generated files
 .venv/
+venv/
 __pycache__/
 *.py[cod]
-.streamlit/secrets.toml
-.streamlit/
 .pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Editor and operating-system files
+.vscode/
+.DS_Store
+Thumbs.db
