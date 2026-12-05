@@ -352,8 +352,24 @@ def render_overview(data: pd.DataFrame, duplicate_count: int) -> None:
     )
     metrics[3].metric("Avg. delivery speed", format_metric(avg_speed, " km/h"))
 
+    secondary_metrics = []
     if "Delivery_person_Ratings" in chart_data.columns:
-        st.metric("Avg. rider rating", format_metric(avg_rating, " / 5"))
+        secondary_metrics.append(("Avg. rider rating", format_metric(avg_rating, " / 5")))
+    if "Delivery_person_Age" in chart_data.columns:
+        avg_age = pd.to_numeric(chart_data["Delivery_person_Age"], errors="coerce").mean()
+        secondary_metrics.append(("Avg. rider age", format_metric(avg_age, " yrs")))
+    delivery_times = chart_data[TIME_COLUMN].dropna()
+    if not delivery_times.empty:
+        secondary_metrics.extend(
+            [
+                ("Fastest delivery", format_metric(delivery_times.min(), " min")),
+                ("Longest delivery", format_metric(delivery_times.max(), " min")),
+            ]
+        )
+    if secondary_metrics:
+        secondary_columns = st.columns(min(len(secondary_metrics), 4))
+        for index, (label, value) in enumerate(secondary_metrics):
+            secondary_columns[index % len(secondary_columns)].metric(label, value)
 
     st.markdown("#### Performance patterns")
     left, right = st.columns(2)
@@ -468,8 +484,39 @@ def render_overview(data: pd.DataFrame, duplicate_count: int) -> None:
         else:
             st.info("Add weather and traffic columns to compare combined conditions.")
 
+    st.markdown("##### Delivery time by distance band")
+    distance_data = chart_data[[DISTANCE_COLUMN, TIME_COLUMN]].dropna().copy()
+    distance_data = distance_data.loc[distance_data[DISTANCE_COLUMN] >= 0]
+    if distance_data.empty:
+        st.info("No non-negative distances are available for distance-band analysis.")
+    else:
+        distance_labels = ["0-5 km", "5-10 km", "10-15 km", "15-20 km", "20-25 km", "25-30 km", ">30 km"]
+        distance_data["Distance band"] = pd.cut(
+            distance_data[DISTANCE_COLUMN],
+            bins=[-np.inf, 5, 10, 15, 20, 25, 30, np.inf],
+            labels=distance_labels,
+            include_lowest=True,
+        )
+        distance_summary = (
+            distance_data.groupby("Distance band", observed=False)[TIME_COLUMN]
+            .mean()
+            .dropna()
+            .rename("Average time (min)")
+            .reset_index()
+        )
+        if distance_summary.empty:
+            st.info("No delivery-time values could be grouped into distance bands.")
+        else:
+            figure = px.bar(
+                distance_summary,
+                x="Distance band",
+                y="Average time (min)",
+                color_discrete_sequence=["#42d6c4"],
+            )
+            st.plotly_chart(configure_figure(figure), width="stretch")
+
     st.markdown("#### Quick business readout")
-    insight_columns = st.columns(3)
+    insight_columns = st.columns(4)
     if "Road_traffic_density" in chart_data.columns:
         traffic = chart_data.groupby("Road_traffic_density")[TIME_COLUMN].mean().dropna()
         if not traffic.empty:
@@ -477,13 +524,29 @@ def render_overview(data: pd.DataFrame, duplicate_count: int) -> None:
                 f"**Longest average delay**  \n{traffic.idxmax()} traffic · "
                 f"{traffic.max():.1f} min"
             )
+    if {"Weather_conditions", "Road_traffic_density"}.issubset(chart_data.columns):
+        combined = (
+            chart_data.groupby(
+                ["Weather_conditions", "Road_traffic_density"], dropna=False
+            )[TIME_COLUMN]
+            .mean()
+            .dropna()
+            .sort_values(ascending=False)
+        )
+        if not combined.empty:
+            weather, traffic_level = combined.index[0]
+            mean_time = combined.iloc[0]
+            insight_columns[1].markdown(
+                f"**Slowest combined conditions**  \n{weather} + {traffic_level} · "
+                f"{mean_time:.1f} min"
+            )
     correlation = chart_data[DISTANCE_COLUMN].corr(chart_data[TIME_COLUMN])
     if pd.notna(correlation):
-        insight_columns[1].markdown(
+        insight_columns[2].markdown(
             f"**Distance/time correlation**  \n{correlation:.2f} · "
             f"{len(chart_data):,} filtered deliveries"
         )
-    insight_columns[2].markdown(
+    insight_columns[3].markdown(
         f"**Data quality**  \n{duplicate_count:,} duplicate rows in source"
     )
 
