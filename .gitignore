@@ -1,0 +1,6 @@
+.env
+.venv/
+__pycache__/
+*.py[cod]
+food_delivery_dataset.csv
+.streamlit/secrets.toml
