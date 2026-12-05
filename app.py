@@ -11,6 +11,7 @@ import plotly.express as px
 import plotly.graph_objects as go
 import streamlit as st
 from dotenv import load_dotenv
+from streamlit.errors import StreamlitSecretNotFoundError
 
 
 PROJECT_DIR = Path(__file__).resolve().parent
@@ -43,7 +44,6 @@ CATEGORICAL_COLUMNS = [
     "City",
     "delivery_speed",
 ]
-OPENAI_MODEL = os.getenv("OPENAI_MODEL", "gpt-4o-mini")
 
 
 st.markdown(
@@ -132,6 +132,33 @@ def format_metric(value: object, suffix: str = "", decimals: int = 1) -> str:
     if pd.isna(value):
         return "N/A"
     return f"{value:,.{decimals}f}{suffix}"
+
+
+def get_openai_api_key() -> str | None:
+    api_key = os.getenv("OPENAI_API_KEY")
+    if not api_key:
+        try:
+            api_key = st.secrets.get("OPENAI_API_KEY")
+        except StreamlitSecretNotFoundError:
+            return None
+    if not isinstance(api_key, str) or not api_key.strip():
+        return None
+    api_key = api_key.strip()
+    if any(ord(character) < 33 or ord(character) > 126 for character in api_key):
+        return None
+    return api_key
+
+
+def get_openai_model() -> str:
+    model = os.getenv("OPENAI_MODEL")
+    if not model:
+        try:
+            model = st.secrets.get("OPENAI_MODEL")
+        except StreamlitSecretNotFoundError:
+            model = None
+    if isinstance(model, str) and model.strip():
+        return model.strip()
+    return "gpt-4o-mini"
 
 
 def get_dataset_id(data: pd.DataFrame) -> str:
@@ -261,10 +288,11 @@ def build_dataset_context(data: pd.DataFrame, duplicate_count: int) -> str:
 
 
 def request_ai_answer(question: str, history: list[dict[str, str]], context: str) -> str:
-    api_key = os.getenv("OPENAI_API_KEY")
+    api_key = get_openai_api_key()
     if not api_key:
         raise ValueError(
-            "OPENAI_API_KEY is missing. Add it to the project .env file or environment."
+            "OpenAI API key is missing or malformed. Configure OPENAI_API_KEY in "
+            "the environment, project .env file, or Streamlit Secrets."
         )
 
     system_message = (
@@ -279,7 +307,7 @@ def request_ai_answer(question: str, history: list[dict[str, str]], context: str
     )
     body = json.dumps(
         {
-            "model": OPENAI_MODEL,
+            "model": get_openai_model(),
             "messages": [
                 {"role": "system", "content": system_message},
                 *history[-10:],
@@ -558,11 +586,11 @@ def render_ai_chat(data: pd.DataFrame, duplicate_count: int, dataset_id: str) ->
         "Only aggregate statistics are sent to OpenAI; individual dataset rows are not."
     )
 
-    api_key_available = bool(os.getenv("OPENAI_API_KEY"))
+    api_key_available = bool(get_openai_api_key())
     if not api_key_available:
         st.warning(
-            "OpenAI is not configured. Add `OPENAI_API_KEY` to the project `.env` file "
-            "to enable the AI analyst."
+            "OpenAI is not configured. Set `OPENAI_API_KEY` in your environment, "
+            "project `.env`, or Streamlit Cloud Secrets to enable the AI analyst."
         )
 
     history_key = f"food-delivery-chat-{dataset_id}"
