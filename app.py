@@ -3,6 +3,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 import plotly.express as px
+import plotly.graph_objects as go
 import streamlit as st
 
 
@@ -128,7 +129,7 @@ def render_dashboard(data: pd.DataFrame, duplicate_count: int) -> None:
                 color_discrete_sequence=px.colors.qualitative.Set2,
             )
             figure.update_layout(showlegend=False, xaxis_title=None, yaxis_title="Minutes")
-            st.plotly_chart(figure, use_container_width=True)
+            st.plotly_chart(figure, width="stretch")
     else:
         with left:
             st.info("Traffic chart unavailable: `Road_traffic_density` column not found.")
@@ -145,14 +146,29 @@ def render_dashboard(data: pd.DataFrame, duplicate_count: int) -> None:
                 plot_data,
                 x=DISTANCE_COLUMN,
                 y=TIME_COLUMN,
-                trendline="ols",
                 labels={
                     DISTANCE_COLUMN: "Distance (km)",
                     TIME_COLUMN: "Delivery time (min)",
                 },
                 opacity=0.65,
             )
-            st.plotly_chart(figure, use_container_width=True)
+            if len(plot_data) > 1 and plot_data[DISTANCE_COLUMN].nunique() > 1:
+                slope, intercept = np.polyfit(
+                    plot_data[DISTANCE_COLUMN], plot_data[TIME_COLUMN], deg=1
+                )
+                x_range = np.array(
+                    [plot_data[DISTANCE_COLUMN].min(), plot_data[DISTANCE_COLUMN].max()]
+                )
+                figure.add_trace(
+                    go.Scatter(
+                        x=x_range,
+                        y=slope * x_range + intercept,
+                        mode="lines",
+                        name="Trendline",
+                        line={"color": "darkred"},
+                    )
+                )
+            st.plotly_chart(figure, width="stretch")
 
     if {"Weather_conditions", "Road_traffic_density"}.issubset(data.columns):
         st.subheader("Weather and traffic combinations")
@@ -166,7 +182,7 @@ def render_dashboard(data: pd.DataFrame, duplicate_count: int) -> None:
             .reset_index()
         )
         combined = combined.rename(columns={TIME_COLUMN: "Average time (min)"})
-        st.dataframe(combined, use_container_width=True, hide_index=True)
+        st.dataframe(combined, width="stretch", hide_index=True)
 
     st.subheader("Business insights")
     if "Road_traffic_density" in data.columns:
@@ -197,8 +213,8 @@ def render_dashboard(data: pd.DataFrame, duplicate_count: int) -> None:
                 "Missing (%)": (data.isna().mean() * 100).round(2),
             }
         )
-        st.dataframe(summary, use_container_width=True)
-        st.dataframe(data.head(20), use_container_width=True, hide_index=True)
+        st.dataframe(summary, width="stretch")
+        st.dataframe(data.head(20), width="stretch", hide_index=True)
 
 
 st.sidebar.header("Upload dataset")
